@@ -61,7 +61,7 @@ Now it works for any image with a Docker Hub registry source and a healthcheck.
 
 ```bash
 # 1. Install
-git clone https://github.com/YOUR-USERNAME/Docker-gitlab-auto-updater.git
+git clone https://github.com/moe-s98/Docker-gitlab-auto-updater.git
 cd Docker-gitlab-auto-updater
 pip install -r requirements.txt
 
@@ -238,5 +238,5 @@ Ground rules:
 ---
 
 <div align="center">
-<sub>Built by <a href="https://github.com/YOUR-USERNAME">Mohamed Samir</a> · Originally for GitLab CE · Now generic</sub>
+<sub>Built by <a href="https://github.com/moe-s98">Mohamed Samir</a> · Originally for GitLab CE · Now generic</sub>
 </div>
