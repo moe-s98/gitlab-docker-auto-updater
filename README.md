@@ -61,8 +61,8 @@ Now it works for any image with a Docker Hub registry source and a healthcheck.
 
 ```bash
 # 1. Install
-git clone https://github.com/moe-s98/Docker-gitlab-auto-updater.git
-cd Docker-gitlab-auto-updater
+git clone https://github.com/moe-s98/gitlab-docker-auto-updater.git
+cd gitlab-docker-auto-updater
 pip install -r requirements.txt
 
 # 2. Copy + tailor an example
