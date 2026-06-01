@@ -1,0 +1,106 @@
+# Example: GitLab CE on docker-compose
+# ─────────────────────────────────────────────────────────────────────────────
+# This is the original real-world config compose-updater was built for.
+# Drives Friday-5AM cron upgrades on a self-hosted GitLab CE install.
+
+service:
+  name: gitlab                                              # compose service name
+  container_name: gitlab                                    # docker container name
+  image: gitlab/gitlab-ce                                   # image WITHOUT tag
+  compose_file: /home/devops/devops-stack/docker-compose.yml
+  compose_dir: /home/devops/devops-stack
+
+upgrade_policy:
+  # Tag format: 16.11.3-ce.0 → captures (16, 11, 3)
+  tag_pattern: '^(\d+)\.(\d+)\.(\d+)-ce\.\d+$'
+  tag_template: '{0}.{1}.{2}-ce.0'
+  # GitLab requires intermediate stops on each major when crossing minors:
+  # https://docs.gitlab.com/ee/update/#upgrade-paths
+  required_stops:
+    16: [3, 7, 11]
+    17: [3, 5, 8, 11]
+    18: [2, 5, 8, 11]
+    19: [2, 5, 8, 11]
+  same_major_only: false           # set true if you want to gate major bumps to manual
+
+# Bump GitLab Runner in lockstep
+companion_images:
+  - image: gitlab/gitlab-runner
+    compose_service: gitlab-runner
+    tag_template: 'v{0}.{1}.{2}'
+    sync_version_with: service
+
+disk:
+  min_free_gb: 20
+  check_path: /
+
+# Pre-update: take a backup before changing anything
+pre_update:
+  - name: "GitLab backup tar"
+    type: command
+    cmd: "docker exec gitlab gitlab-backup create"
+    timeout: 1800
+
+# Backup retention + sidecar files to copy alongside the backup
+backup_files:
+  - glob: "/srv/devops/gitlab/data/backups/*_gitlab_backup.tar"
+    keep: 1
+  - copy:
+      from: /srv/devops/gitlab/config/gitlab-secrets.json
+      to: /srv/devops/gitlab/data/backups/gitlab-secrets.json.{timestamp}.bak
+  - copy:
+      from: /srv/devops/gitlab/config/gitlab.rb
+      to: /srv/devops/gitlab/data/backups/gitlab.rb.{timestamp}.bak
+
+# Wait for the container's docker healthcheck to flip to "healthy"
+healthcheck:
+  type: docker
+  timeout: 900
+  poll_interval: 30
+
+# Post-update: wait for background migrations, then verify URL + run gitlab:check
+post_update:
+  - name: "Background DB migrations"
+    type: command_until
+    cmd: |
+      docker exec gitlab bash -c "gitlab-psql -d gitlabhq_production -c \
+        'SELECT COUNT(*) FROM batched_background_migrations WHERE status NOT IN (3,6);' \
+        -tA"
+    expect_output_match: '^\s*0\s*$'
+    timeout: 10800        # GitLab background migrations can be hours on big DBs
+    poll_interval: 30
+
+  - name: "URL probe"
+    type: http
+    url: "https://gitlab.example.com"
+    expected_status: 200
+    insecure: true        # ignore TLS verify (useful when proxied via internal CA)
+    timeout: 30
+
+  - name: "gitlab:check"
+    type: command
+    cmd: "docker exec gitlab gitlab-rake gitlab:check"
+    timeout: 120
+
+# Notify on every outcome via email; webhook is example-only (disabled)
+notifications:
+  - type: email
+    enabled: true
+    smtp_host: smtp.gmail.com
+    smtp_port: 587
+    smtp_user: ${SMTP_USER}
+    smtp_password: ${SMTP_PASSWORD}
+    from: "Compose Updater <${SMTP_USER}>"
+    to: ${NOTIFY_TO}
+    on_status: [success, failure, no_update, aborted_disk]
+
+  - type: webhook
+    enabled: false
+    url: ${SLACK_WEBHOOK_URL}
+    method: POST
+    on_status: [success, failure]
+
+log_dir: /var/log/compose-updater/gitlab
+max_log_files: 10
+lock_file: /tmp/compose-updater-gitlab.lock
+state_file: /tmp/compose-updater-gitlab-state.json

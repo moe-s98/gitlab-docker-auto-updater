@@ -1,0 +1,33 @@
+# Example: nginx — minimal config
+# ─────────────────────────────────────────────────────────────────────────────
+# nginx images are simple to bump; no DB, no migrations. This is the
+# smallest useful config you can write.
+
+service:
+  name: nginx
+  container_name: nginx-proxy
+  image: nginx
+  compose_file: /opt/myapp/docker-compose.yml
+
+upgrade_policy:
+  tag_pattern: '^(\d+)\.(\d+)\.(\d+)$'
+  tag_template: '{0}.{1}.{2}'
+  same_major_only: false
+
+disk:
+  min_free_gb: 2
+
+healthcheck:
+  type: http
+  url: http://localhost/healthz   # or http://localhost/ if no healthz endpoint
+  expected_status: 200
+  timeout: 60
+  poll_interval: 5
+
+# Webhook-only notification (e.g., to Slack)
+notifications:
+  - type: webhook
+    enabled: true
+    url: ${SLACK_WEBHOOK_URL}
+    method: POST
+    on_status: [success, failure]

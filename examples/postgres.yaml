@@ -1,0 +1,54 @@
+# Example: Postgres minor-only auto-updates
+# ─────────────────────────────────────────────────────────────────────────────
+# A much simpler config than GitLab. Postgres bumps minor versions in-place
+# (data is forward-compatible within a major), but a major bump needs
+# pg_upgrade — so we lock to same-major.
+
+service:
+  name: postgres
+  container_name: my-postgres
+  image: postgres
+  compose_file: /opt/myapp/docker-compose.yml
+
+upgrade_policy:
+  tag_pattern: '^(\d+)\.(\d+)$'   # matches "16.4", "17.0", etc.
+  tag_template: '{0}.{1}'
+  same_major_only: true           # never auto-bump postgres across majors
+  required_stops: {}              # nothing — postgres doesn't enforce a stop sequence
+
+disk:
+  min_free_gb: 5
+
+pre_update:
+  - name: "pg_dump"
+    type: command
+    cmd: |
+      docker exec my-postgres pg_dumpall -U postgres > /backups/postgres-{timestamp}.sql
+    timeout: 3600
+
+backup_files:
+  - glob: "/backups/postgres-*.sql"
+    keep: 7
+
+healthcheck:
+  type: command
+  cmd: "docker exec my-postgres pg_isready -U postgres"
+  timeout: 120
+  poll_interval: 5
+
+post_update:
+  - name: "Smoke query"
+    type: command
+    cmd: "docker exec my-postgres psql -U postgres -c 'SELECT version();'"
+    timeout: 30
+
+notifications:
+  - type: email
+    enabled: true
+    smtp_host: ${SMTP_HOST}
+    smtp_port: ${SMTP_PORT:-587}
+    smtp_user: ${SMTP_USER}
+    smtp_password: ${SMTP_PASSWORD}
+    from: ${SMTP_USER}
+    to: ${NOTIFY_TO}
+    on_status: [success, failure]
